@@ -1,237 +1,187 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AirplaneTilt, Backpack, CalendarBlank, MapPin, Money, NotePencil, Plus, Trash, X, GlobeHemisphereWest } from '@phosphor-icons/react'
-import { useI18n } from './i18n'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Clock, MapPin } from '@phosphor-icons/react'
+import { dicts, getList, getText, loadLang, saveLang, type Lang } from './i18n'
+import { CookieBar, Faq, FinalCta, Header, LegalDialog, LeadForm, Pricing, SiteFooter, useLead } from './Shared'
 
-type Day = { id: string; title: string; activities: string[] }
-type Expense = { id: string; name: string; amount: number; category: string }
-type Trip = { id: string; name: string; destination: string; start: string; end: string; budget: number; currency: string; days: Day[]; expenses: Expense[]; packing: { id: string; label: string; done: boolean }[]; notes: { id: string; text: string }[] }
+type Stop = { title: string; impact: string; action: string }
+type Item = { title: string; text: string }
+type Stat = { value: string; label: string }
+type Quote = { quote: string; name: string; role: string; avatar: string }
 
-const SAMPLE_DESTINATIONS: { en: string; ar: string; note: { en: string; ar: string } }[] = [
-  { en: 'Cairo, Egypt', ar: 'القاهرة، مصر', note: { en: 'Museums, old streets and the Nile', ar: 'متاحف وشوارع قديمة ونهر النيل' } },
-  { en: 'Alexandria, Egypt', ar: 'الإسكندرية، مصر', note: { en: 'Corniche walks and seafood', ar: 'كورنيش ومأكولات بحرية' } },
-  { en: 'Luxor, Egypt', ar: 'الأقصر، مصر', note: { en: 'Temples and tombs along the Nile', ar: 'معابد ومقابر على ضفاف النيل' } },
-  { en: 'Sharm El Sheikh, Egypt', ar: 'شرم الشيخ، مصر', note: { en: 'Beaches and diving', ar: 'شواطئ وغوص' } },
-  { en: 'Istanbul, Türkiye', ar: 'إسطنبول، تركيا', note: { en: 'Old city, bazaars and the Bosphorus', ar: 'مدينة قديمة وأسواق ومضيق البوسفور' } },
-  { en: 'Dubai, UAE', ar: 'دبي، الإمارات', note: { en: 'Desert, towers and malls', ar: 'صحراء وأبراج ومراكز تسوق' } },
-]
-
-const uid = () => Math.random().toString(36).slice(2, 10)
-const load = (): Trip[] => { try { return JSON.parse(localStorage.getItem('travel-planner-trips') || '[]') } catch { return [] } }
+const KEY = '095-lang'
+const COOKIE = '095-cookie'
 
 export default function App() {
-  const { lang, setLang, t } = useI18n('travel-planner-lang')
-  const [trips, setTrips] = useState<Trip[]>(load)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [tab, setTab] = useState<'itinerary' | 'expenses' | 'packing' | 'notes'>('itinerary')
-  const [form, setForm] = useState({ name: '', destination: '', start: '', end: '', budget: '', currency: 'USD' })
-  const [formError, setFormError] = useState('')
-  const [dayTitle, setDayTitle] = useState('')
-  const [activityInputs, setActivityInputs] = useState<Record<string, string>>({})
-  const [expForm, setExpForm] = useState({ name: '', amount: '', category: 'food' })
-  const [packInput, setPackInput] = useState('')
-  const [noteInput, setNoteInput] = useState('')
+  const [lang, setLang] = useState<Lang>(() => loadLang(KEY))
+  const dict = dicts[lang]
+  const t = (k: string) => getText(dict, k)
+  const list = <T,>(k: string) => getList<T>(dict, k)
+  const lead = useLead(t)
+  const [legal, setLegal] = useState<'' | 'privacy' | 'terms'>('')
+  const [cookieOpen, setCookieOpen] = useState(() => { try { return !localStorage.getItem(COOKIE) } catch { return true } })
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+    saveLang(KEY, lang)
+  }, [lang])
+  function closeCookie(c: string) { try { localStorage.setItem(COOKIE, c) } catch { /* ignore */ } setCookieOpen(false) }
 
-  useEffect(() => { try { localStorage.setItem('travel-planner-trips', JSON.stringify(trips)) } catch { /* ignore */ } }, [trips])
-  const trip = useMemo(() => trips.find((x) => x.id === selectedId) || null, [trips, selectedId])
-  const updateTrip = (id: string, fn: (tr: Trip) => Trip) => setTrips((prev) => prev.map((x) => (x.id === id ? fn(x) : x)))
-
-  const createTrip = () => {
-    if (!form.name.trim() || !form.destination.trim() || !form.start || !form.end) { setFormError(t('formError')); return }
-    if (form.end < form.start) { setFormError(t('formError')); return }
-    setFormError('')
-    const nt: Trip = { id: uid(), name: form.name.trim(), destination: form.destination.trim(), start: form.start, end: form.end, budget: Number(form.budget) || 0, currency: form.currency, days: [], expenses: [], packing: [], notes: [] }
-    setTrips((p) => [...p, nt]); setSelectedId(nt.id); setForm({ name: '', destination: '', start: '', end: '', budget: '', currency: 'USD' })
-  }
-  const totalSpent = trip ? trip.expenses.reduce((a, e) => a + e.amount, 0) : 0
+  const stops = list<Stop>('plan.items')
+  const stats = list<Stat>('stats.items')
+  const problems = list<Item>('problem.items')
+  const features = list<Item>('features.items')
+  const steps = list<Item>('steps.items')
+  const quotes = list<Quote>('social.items')
+  const nav = [
+    { href: '#plan', label: t('nav.product') },
+    { href: '#features', label: t('nav.features') },
+    { href: '#how', label: t('nav.how') },
+    { href: '#pricing', label: t('nav.pricing') },
+    { href: '#faq', label: t('nav.faq') },
+  ]
 
   return (
-    <div className="min-h-screen bg-white text-[#181818]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg">Skip to content</a>
-      <header className="sticky top-4 z-10 mx-auto max-w-6xl px-4">
-        <nav className="flex items-center justify-between gap-4 rounded-2xl border border-[#e3e3e3] bg-white/90 px-4 py-3 shadow-sm backdrop-blur" aria-label="Main">
-          <span className="title-1 flex items-center gap-2"><AirplaneTilt size={22} className="text-[#0f766e]" />{t('appName')}</span>
-          <button type="button" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} className="button-sm flex items-center gap-2 rounded-xl border border-[#e3e3e3] px-3 py-2 motion-hover hover:bg-[#f5f5f5] active:scale-[0.98]"><GlobeHemisphereWest size={18} />{lang === 'en' ? t('langAr') : t('langEn')}</button>
-        </nav>
-      </header>
-      <main id="main" className="mx-auto max-w-6xl px-4">
-        <section className="py-16 md:py-24">
-          <p className="caption-2 text-[#0f766e]">{t('tagline')}</p>
-          <h1 className="heading-1 hero-gradient mt-4 max-w-[680px]">{t('heroTitle')}</h1>
-          <p className="body-3 mt-4 max-w-[680px] text-[#555555]">{t('heroSub')}</p>
-          <div className="mt-8 flex flex-wrap gap-4">
-            <button type="button" onClick={() => document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' })} className="button-md rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]">{t('ctaStart')}</button>
-            <button type="button" onClick={() => document.getElementById('destinations')?.scrollIntoView({ behavior: 'smooth' })} className="button-md rounded-xl border border-[#e3e3e3] px-3 py-2 motion-hover hover:bg-[#f5f5f5] active:scale-[0.98]">{t('ctaTrips')}</button>
-          </div>
-          <p className="caption-2 mt-8 rounded-xl bg-[#ccfbf1] p-4 text-[#134e4a]"><MapPin size={16} className="inline me-2" />{t('mapNote')}</p>
-        </section>
-
-        <section id="destinations" className="pb-16">
-          <h2 className="heading-5">{t('destinations')} · <span className="caption-4 rounded-full bg-[#ccfbf1] px-2 py-1">{t('sample')}</span></h2>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {SAMPLE_DESTINATIONS.map((d) => (
-              <article key={d.en} className="rounded-2xl border border-[#e3e3e3] p-4 motion-hover hover:border-[#0f766e]">
-                <div className="flex h-24 items-center justify-center rounded-xl bg-[#ccfbf1]"><MapPin size={32} className="text-[#0f766e]" /></div>
-                <h3 className="title-2 mt-4">{lang === 'ar' ? d.ar : d.en}</h3>
-                <p className="body-6 mt-2 text-[#555555]">{lang === 'ar' ? d.note.ar : d.note.en}</p>
-                <button type="button" onClick={() => { setForm((f) => ({ ...f, destination: d.en })); document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' }) }} className="button-sm mt-4 rounded-xl border border-[#e3e3e3] px-3 py-2 motion-hover hover:bg-[#f5f5f5] active:scale-[0.98]">{t('newTrip')}</button>
-              </article>
-            ))}
+    <div id="top" className="min-h-screen bg-paper text-ink">
+      <Header t={t} list={list} lang={lang} setLang={setLang} brand="Wanderfile" nav={nav} />
+      <main>
+        <section className="relative isolate overflow-hidden">
+          <img src="/photos/hero-city.jpg" alt={t('hero.photoAlt')} className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#10201f]/85 via-[#10201f]/70 to-[#10201f]/90" />
+          <div className="relative mx-auto max-w-6xl px-5 pb-40 pt-16 text-[#f2f7f3] sm:pt-20 lg:pb-48">
+            <p className="mono text-[#9fd8bf]">{t('hero.eyebrow')}</p>
+            <h1 className="mt-4 max-w-3xl text-4xl leading-[1.05] sm:text-5xl lg:text-6xl">{t('hero.title')}</h1>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-[#d5e3db] sm:text-lg">{t('hero.subtitle')}</p>
+            <p className="mono mt-6 text-[#b9d6c6]">{t('hero.proof')}</p>
           </div>
         </section>
 
-        <section id="planner" className="pb-16">
-          <div className="grid gap-8 lg:grid-cols-[320px_1fr]">
-            <div>
-              <h2 className="heading-5">{t('trips')}</h2>
-              <div className="mt-4 rounded-2xl border border-[#e3e3e3] p-4">
-                <h3 className="title-2">{t('newTrip')}</h3>
-                <div className="mt-4 space-y-4">
-                  <div><label htmlFor="tr-name" className="title-4 block">{t('tripName')}</label><input id="tr-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('tripNamePh')} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3" /></div>
-                  <div><label htmlFor="tr-dest" className="title-4 block">{t('destination')}</label><input id="tr-dest" value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value })} placeholder={t('destinationPh')} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3" /></div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><label htmlFor="tr-start" className="title-4 block">{t('startDate')}</label><input id="tr-start" type="date" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3" /></div>
-                    <div><label htmlFor="tr-end" className="title-4 block">{t('endDate')}</label><input id="tr-end" type="date" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3" /></div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><label htmlFor="tr-budget" className="title-4 block">{t('budget')}</label><input id="tr-budget" type="number" min="0" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder={t('budgetPh')} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3" /></div>
-                    <div><label htmlFor="tr-cur" className="title-4 block">{t('currency')}</label>
-                      <select id="tr-cur" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="mt-2 w-full rounded-xl border border-[#e3e3e3] p-4 body-3 bg-white">
-                        {['USD', 'EUR', 'EGP', 'SAR', 'AED'].map((c) => <option key={c}>{c}</option>)}
-                      </select></div>
-                  </div>
-                </div>
-                {formError && <p className="body-6 mt-2 text-red-700" role="alert">{formError}</p>}
-                <button type="button" onClick={createTrip} className="button-md mt-4 w-full rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]">{t('createTrip')}</button>
+        <div id="plan" className="mx-auto -mt-28 max-w-6xl px-5 sm:-mt-32">
+          <div className="grid gap-4 rounded-[var(--radius)] border border-line bg-panel p-4 shadow-[0_24px_60px_-40px_rgba(16,32,31,0.6)] lg:grid-cols-[1fr_1.15fr] lg:p-6">
+            <div className="flex flex-col justify-center lg:pr-4">
+              <h2 className="text-xl">{t('hero.caption')}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted">{t('hero.trust')}</p>
+              <div className="mt-5"><LeadForm t={t} list={list} email={lead.email} setEmail={lead.setEmail} error={lead.error} sent={lead.sent} submit={lead.submit} id="email-hero" label={t('form.button')} /></div>
+              <p className="mono mt-3 text-muted">{t('hero.proof')}</p>
+            </div>
+
+            <div className="rounded-[var(--radius)] border border-line bg-paper p-4">
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <p className="mono flex items-center gap-1 text-accent"><MapPin size={12} />{t('plan.label')}</p>
+                <p className="mono flex items-center gap-1 text-muted"><Clock size={12} />{t('plan.score')}</p>
               </div>
-              <ul className="mt-4 space-y-2">
-                {trips.map((tr) => (
-                  <li key={tr.id}>
-                    <button type="button" onClick={() => setSelectedId(tr.id)} className={`w-full rounded-xl border p-4 text-start motion-hover active:scale-[0.98] ${selectedId === tr.id ? 'border-[#0f766e] bg-[#ccfbf1]' : 'border-[#e3e3e3] hover:bg-[#f5f5f5]'}`}>
-                      <span className="title-3 block">{tr.name}</span>
-                      <span className="caption-2 mt-1 block text-[#555555]">{tr.destination} · {tr.start} — {tr.end}</span>
-                    </button>
+              <ol className="divide-y divide-line">
+                {stops.map((s, i) => (
+                  <li key={s.title} className="flex gap-3 py-3">
+                    <span className="mono mt-0.5 text-muted">{String(i + 1).padStart(2, '0')}</span>
+                    <div>
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <h3 className="text-sm font-semibold">{s.title}</h3>
+                        <span className="mono text-accent">{s.impact}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted">{s.action}</p>
+                    </div>
                   </li>
                 ))}
-              </ul>
-              {trips.length === 0 && <p className="body-6 mt-4 rounded-xl bg-[#f5f5f5] p-4 text-[#555555]">{t('noTrips')}</p>}
+              </ol>
+              <p className="mono mt-2 text-muted">{t('plan.note')} · {t('misc.demo')}</p>
             </div>
+          </div>
+        </div>
 
+        <section className="border-b border-line py-12">
+          <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-5 lg:grid-cols-4">
+            {stats.map((s) => (
+              <div key={s.label}>
+                <p className="text-2xl font-semibold text-accent sm:text-3xl">{s.value}</p>
+                <p className="mt-1 text-xs leading-snug text-muted">{s.label}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mono mx-auto max-w-6xl px-5 pt-5 text-muted">{t('stats.note')}</p>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-5 py-16">
+          <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:items-start">
             <div>
-              {!trip ? (
-                <p className="body-3 rounded-2xl border border-dashed border-[#e3e3e3] p-8 text-center text-[#555555]">{t('selectTrip')}</p>
-              ) : (
-                <div>
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <h2 className="heading-5">{trip.name}</h2>
-                      <p className="body-6 mt-2 text-[#555555]"><MapPin size={16} className="inline me-1" />{trip.destination} · <CalendarBlank size={16} className="inline me-1" />{trip.start} — {trip.end} · {t('budget')}: {trip.budget} {trip.currency}</p>
-                    </div>
-                    <button type="button" onClick={() => { if (window.confirm(t('deleteConfirm'))) { setTrips((p) => p.filter((x) => x.id !== trip.id)); setSelectedId(null) } }} className="button-sm flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-red-700 motion-hover hover:bg-red-50 active:scale-[0.98]"><Trash size={16} />{t('deleteTrip')}</button>
+              <p className="mono text-accent">{t('problem.eyebrow')}</p>
+              <h2 className="mt-3 max-w-lg text-3xl sm:text-4xl">{t('problem.title')}</h2>
+              <p className="mt-3 max-w-lg leading-relaxed text-muted">{t('problem.text')}</p>
+              <div className="mt-7 grid grid-cols-3 gap-2">
+                <img src="/photos/day-walk.jpg" alt="" className="h-28 w-full rounded-[var(--radius)] object-cover" loading="lazy" />
+                <img src="/photos/day-food.jpg" alt="" className="h-28 w-full rounded-[var(--radius)] object-cover" loading="lazy" />
+                <img src="/photos/day-rain.jpg" alt="" className="h-28 w-full rounded-[var(--radius)] object-cover" loading="lazy" />
+              </div>
+            </div>
+            <ul className="space-y-3">
+              {problems.map((p) => (
+                <li key={p.title} className="border-l-2 border-accent bg-panel p-5">
+                  <h3 className="text-base font-semibold">{p.title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{p.text}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section id="features" className="border-y border-line bg-panel py-16">
+          <div className="mx-auto max-w-6xl px-5">
+            <p className="mono text-accent">{t('features.eyebrow')}</p>
+            <h2 className="mt-3 max-w-xl text-3xl sm:text-4xl">{t('features.title')}</h2>
+            <div className="mt-9 grid gap-x-10 gap-y-6 sm:grid-cols-2">
+              {features.map((f) => (
+                <article key={f.title} className="flex gap-3">
+                  <ArrowRight size={14} className="mt-1.5 shrink-0 text-accent" />
+                  <div>
+                    <h3 className="text-base font-semibold">{f.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">{f.text}</p>
                   </div>
-                  <div className="mt-6 flex flex-wrap gap-2" role="tablist">
-                    {(['itinerary', 'expenses', 'packing', 'notes'] as const).map((tb) => (
-                      <button key={tb} type="button" role="tab" aria-selected={tab === tb} onClick={() => setTab(tb)} className={`button-sm rounded-xl px-3 py-2 motion-hover active:scale-[0.98] ${tab === tb ? 'bg-[#181818] text-white' : 'border border-[#e3e3e3] hover:bg-[#f5f5f5]'}`}>{t(tb)}</button>
-                    ))}
-                  </div>
-
-                  {tab === 'itinerary' && (
-                    <div className="mt-6">
-                      <div className="flex flex-wrap gap-2">
-                        <input value={dayTitle} onChange={(e) => setDayTitle(e.target.value)} placeholder={t('dayTitlePh')} className="min-w-0 flex-1 rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('dayTitle')} />
-                        <button type="button" onClick={() => { if (!dayTitle.trim()) return; updateTrip(trip.id, (tr) => ({ ...tr, days: [...tr.days, { id: uid(), title: dayTitle.trim(), activities: [] }] })); setDayTitle('') }} className="button-md flex items-center gap-2 rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]"><Plus size={18} />{t('addDay')}</button>
-                      </div>
-                      {trip.days.length === 0 ? <p className="body-6 mt-6 rounded-xl bg-[#f5f5f5] p-4 text-[#555555]">{t('dayEmpty')}</p> : (
-                        <ol className="mt-6 space-y-4">
-                          {trip.days.map((day, i) => (
-                            <li key={day.id} className="rounded-2xl border border-[#e3e3e3] p-4">
-                              <div className="flex items-center justify-between gap-4">
-                                <h3 className="title-2">{i + 1} · {day.title}</h3>
-                                <button type="button" onClick={() => updateTrip(trip.id, (tr) => ({ ...tr, days: tr.days.filter((d) => d.id !== day.id) }))} className="button-sm flex items-center gap-1 rounded-xl border border-[#e3e3e3] px-3 py-2 text-red-700 motion-hover hover:bg-red-50 active:scale-[0.98]"><X size={16} />{t('remove')}</button>
-                              </div>
-                              <ul className="mt-4 space-y-2">
-                                {day.activities.map((a, ai) => (
-                                  <li key={ai} className="flex items-center justify-between gap-4 rounded-xl bg-[#f5f5f5] p-4"><span className="body-3">{a}</span>
-                                    <button type="button" onClick={() => updateTrip(trip.id, (tr) => ({ ...tr, days: tr.days.map((d) => d.id === day.id ? { ...d, activities: d.activities.filter((_, j) => j !== ai) } : d) }))} className="button-sm text-red-700" aria-label={t('remove')}><X size={16} /></button></li>
-                                ))}
-                              </ul>
-                              <div className="mt-4 flex gap-2">
-                                <input value={activityInputs[day.id] || ''} onChange={(e) => setActivityInputs({ ...activityInputs, [day.id]: e.target.value })} placeholder={t('activityPh')} className="min-w-0 flex-1 rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('activities')} />
-                                <button type="button" onClick={() => { const v = (activityInputs[day.id] || '').trim(); if (!v) return; updateTrip(trip.id, (tr) => ({ ...tr, days: tr.days.map((d) => d.id === day.id ? { ...d, activities: [...d.activities, v] } : d) })); setActivityInputs({ ...activityInputs, [day.id]: '' }) }} className="button-md rounded-xl border border-[#e3e3e3] px-3 py-2 motion-hover hover:bg-[#f5f5f5] active:scale-[0.98]">{t('addActivity')}</button>
-                              </div>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
-                    </div>
-                  )}
-
-                  {tab === 'expenses' && (
-                    <div className="mt-6">
-                      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-                        <div className="rounded-xl bg-[#f5f5f5] p-4"><p className="caption-4 text-[#555555]">{t('totalSpent')}</p><p className="heading-6 mt-2"><Money size={20} className="inline me-1" />{totalSpent} {trip.currency}</p></div>
-                        <div className="rounded-xl bg-[#f5f5f5] p-4"><p className="caption-4 text-[#555555]">{t('remaining')}</p><p className="heading-6 mt-2">{Math.max(0, trip.budget - totalSpent)} {trip.currency}</p></div>
-                      </div>
-                      <div className="mt-6 grid gap-4 md:grid-cols-[1fr_160px_160px_auto]">
-                        <input value={expForm.name} onChange={(e) => setExpForm({ ...expForm, name: e.target.value })} placeholder={t('expenseNamePh')} className="rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('expenseName')} />
-                        <input type="number" min="0" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} placeholder={t('expenseAmount')} className="rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('expenseAmount')} />
-                        <select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className="rounded-xl border border-[#e3e3e3] p-4 body-3 bg-white" aria-label={t('expenseCategory')}>
-                          {['stay', 'food', 'transport', 'tickets', 'other'].map((c) => <option key={c} value={c}>{t(`cat${c.charAt(0).toUpperCase() + c.slice(1)}`)}</option>)}
-                        </select>
-                        <button type="button" onClick={() => { if (!expForm.name.trim() || !expForm.amount) return; updateTrip(trip.id, (tr) => ({ ...tr, expenses: [...tr.expenses, { id: uid(), name: expForm.name.trim(), amount: Number(expForm.amount), category: expForm.category }] })); setExpForm({ name: '', amount: '', category: 'food' }) }} className="button-md rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]">{t('addExpense')}</button>
-                      </div>
-                      {trip.expenses.length === 0 ? <p className="body-6 mt-6 rounded-xl bg-[#f5f5f5] p-4 text-[#555555]">{t('noExpenses')}</p> : (
-                        <ul className="mt-6 space-y-2">{trip.expenses.map((e) => (
-                          <li key={e.id} className="flex items-center justify-between gap-4 rounded-xl border border-[#e3e3e3] p-4">
-                            <span className="body-3">{e.name} · <span className="caption-4 text-[#555555]">{t(`cat${e.category.charAt(0).toUpperCase() + e.category.slice(1)}`)}</span></span>
-                            <span className="flex items-center gap-4"><span className="body-5">{e.amount} {trip.currency}</span>
-                              <button type="button" onClick={() => updateTrip(trip.id, (tr) => ({ ...tr, expenses: tr.expenses.filter((x) => x.id !== e.id) }))} className="text-red-700" aria-label={t('remove')}><X size={16} /></button></span>
-                          </li>))}</ul>
-                      )}
-                    </div>
-                  )}
-
-                  {tab === 'packing' && (
-                    <div className="mt-6">
-                      <div className="flex gap-2">
-                        <input value={packInput} onChange={(e) => setPackInput(e.target.value)} placeholder={t('packItemPh')} className="min-w-0 flex-1 rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('packItem')} />
-                        <button type="button" onClick={() => { if (!packInput.trim()) return; updateTrip(trip.id, (tr) => ({ ...tr, packing: [...tr.packing, { id: uid(), label: packInput.trim(), done: false }] })); setPackInput('') }} className="button-md flex items-center gap-2 rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]"><Backpack size={18} />{t('addItem')}</button>
-                      </div>
-                      <p className="caption-2 mt-4 text-[#555555]">{trip.packing.filter((p) => p.done).length}/{trip.packing.length} · {t('packed')}</p>
-                      {trip.packing.length === 0 ? <p className="body-6 mt-4 rounded-xl bg-[#f5f5f5] p-4 text-[#555555]">{t('noPack')}</p> : (
-                        <ul className="mt-4 space-y-2">{trip.packing.map((p) => (
-                          <li key={p.id}>
-                            <label className="flex cursor-pointer items-center gap-4 rounded-xl border border-[#e3e3e3] p-4 motion-hover hover:bg-[#f5f5f5]">
-                              <input type="checkbox" checked={p.done} onChange={() => updateTrip(trip.id, (tr) => ({ ...tr, packing: tr.packing.map((x) => x.id === p.id ? { ...x, done: !x.done } : x) }))} className="h-5 w-5 accent-[#0f766e]" />
-                              <span className={`body-3 ${p.done ? 'line-through text-[#555555]' : ''}`}>{p.label}</span>
-                              <button type="button" onClick={(e) => { e.preventDefault(); updateTrip(trip.id, (tr) => ({ ...tr, packing: tr.packing.filter((x) => x.id !== p.id) })) }} className="ms-auto text-red-700" aria-label={t('remove')}><X size={16} /></button>
-                            </label>
-                          </li>))}</ul>
-                      )}
-                    </div>
-                  )}
-
-                  {tab === 'notes' && (
-                    <div className="mt-6">
-                      <div className="flex gap-2">
-                        <input value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder={t('notePh')} className="min-w-0 flex-1 rounded-xl border border-[#e3e3e3] p-4 body-3" aria-label={t('noteText')} />
-                        <button type="button" onClick={() => { if (!noteInput.trim()) return; updateTrip(trip.id, (tr) => ({ ...tr, notes: [...tr.notes, { id: uid(), text: noteInput.trim() }] })); setNoteInput('') }} className="button-md flex items-center gap-2 rounded-xl bg-[#0f766e] px-3 py-2 text-white motion-hover hover:bg-[#0d5c56] active:scale-[0.98]"><NotePencil size={18} />{t('addNote')}</button>
-                      </div>
-                      {trip.notes.length === 0 ? <p className="body-6 mt-6 rounded-xl bg-[#f5f5f5] p-4 text-[#555555]">{t('noNotes')}</p> : (
-                        <ul className="mt-6 space-y-2">{trip.notes.map((n) => (
-                          <li key={n.id} className="flex items-start justify-between gap-4 rounded-xl border border-[#e3e3e3] p-4"><span className="body-3">{n.text}</span>
-                            <button type="button" onClick={() => updateTrip(trip.id, (tr) => ({ ...tr, notes: tr.notes.filter((x) => x.id !== n.id) }))} className="text-red-700" aria-label={t('remove')}><X size={16} /></button></li>))}</ul>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+                </article>
+              ))}
             </div>
           </div>
         </section>
+
+        <section id="how" className="mx-auto max-w-6xl px-5 py-16">
+          <p className="mono text-accent">{t('steps.eyebrow')}</p>
+          <h2 className="mt-3 max-w-xl text-3xl sm:text-4xl">{t('steps.title')}</h2>
+          <ol className="mt-9 grid gap-6 md:grid-cols-3">
+            {steps.map((s, i) => (
+              <li key={s.title} className="border-t border-line pt-4">
+                <span className="mono text-accent">{String(i + 1).padStart(2, '0')}</span>
+                <h3 className="mt-2 text-base font-semibold">{s.title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-muted">{s.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="border-y border-line bg-panel py-16">
+          <div className="mx-auto max-w-6xl px-5">
+            <p className="mono text-accent">{t('social.eyebrow')}</p>
+            <h2 className="mt-3 max-w-xl text-3xl sm:text-4xl">{t('social.title')}</h2>
+            <div className="mt-9 grid gap-6 md:grid-cols-3">
+              {quotes.map((q) => (
+                <figure key={q.name} className="flex flex-col justify-between border-t border-line pt-4">
+                  <blockquote className="text-sm leading-relaxed">“{q.quote}”</blockquote>
+                  <figcaption className="mt-4 flex items-center gap-3">
+                    <img src={`/photos/${q.avatar}`} alt="" className="size-9 rounded-full object-cover" loading="lazy" />
+                    <div>
+                      <p className="text-sm font-semibold">{q.name}</p>
+                      <p className="mono text-muted">{q.role}</p>
+                    </div>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+        <Pricing t={t} list={list} />
+        <Faq t={t} list={list} />
+        <FinalCta t={t} list={list} lead={lead} photo="cta-plan.jpg" />
       </main>
-      <footer className="border-t border-[#e3e3e3] py-8">
-        <p className="caption-2 mx-auto max-w-6xl px-4 text-[#555555]">{t('footerNote')}</p>
-      </footer>
+      <SiteFooter t={t} list={list} brand="Wanderfile" onLegal={setLegal} />
+      <LegalDialog t={t} list={list} legal={legal} onClose={() => setLegal('')} />
+      {cookieOpen && <CookieBar t={t} list={list} onClose={closeCookie} />}
     </div>
   )
 }
